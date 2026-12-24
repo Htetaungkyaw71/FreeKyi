@@ -10,6 +10,26 @@ Allow: /
 User-agent: Bingbot
 Allow: /
 
+User-agent: AhrefsBot
+Disallow: /
+
+User-agent: SemrushBot
+Disallow: /
+
+User-agent: MJ12bot
+Disallow: /
+
+User-agent: DotBot
+Disallow: /
+
+User-agent: Bytespider
+Disallow: /
+
+User-agent: *
+Disallow: /search
+Disallow: /*?*
+Allow: /
+
 User-agent: OAI-SearchBot
 User-agent: ChatGPT-User
 User-agent: GPTBot
