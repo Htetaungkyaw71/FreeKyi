@@ -70,8 +70,7 @@ const collectionSeoPages = [
   {
     slug: "comedy-movies",
     title: "Comedy Movies",
-    description:
-      "Funny, feel-good, and easygoing movies for relaxed watching.",
+    description: "Funny, feel-good, and easygoing movies for relaxed watching.",
     image: "https://image.tmdb.org/t/p/w780/gkh6Nt8DtY1XT4gQsyFq9XAVJlJ.jpg",
   },
   {
@@ -123,7 +122,8 @@ const myanmarSubtitleFaqs = [
       "Yes. Use FreeKyi search to look up a movie or TV series name, then open the detail page for cast, overview, ratings, recommendations, and watch options.",
   },
   {
-    question: "Are Myanmar subtitles and Burmese subtitles the same search intent?",
+    question:
+      "Are Myanmar subtitles and Burmese subtitles the same search intent?",
     answer:
       "Many viewers use Myanmar subtitles, Burmese subtitles, MM subtitles, and MM sub to search for the same kind of subtitle-friendly movie and TV experience.",
   },
@@ -415,7 +415,10 @@ function escapeHtml(value) {
 }
 
 function stripHtml(value) {
-  return String(value ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+  return String(value ?? "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function truncate(value, maxLength) {
@@ -457,7 +460,9 @@ function getDate(detail, mediaType) {
 
 function getImage(detail) {
   const path = detail.poster_path || detail.backdrop_path;
-  return path ? `https://image.tmdb.org/t/p/w780${path}` : `${siteUrl}/web-app-manifest-512x512.png`;
+  return path
+    ? `https://image.tmdb.org/t/p/w780${path}`
+    : `${siteUrl}/web-app-manifest-512x512.png`;
 }
 
 function buildDescription(detail, mediaType, title) {
@@ -476,7 +481,14 @@ function buildDescription(detail, mediaType, title) {
   return `Watch ${title}${year ? ` (${year})` : ""} online on FreeKyi. Find ${label} details, ratings, cast, and recommendations.`;
 }
 
-function buildJsonLd(detail, mediaType, title, description, canonicalUrl, image) {
+function buildJsonLd(
+  detail,
+  mediaType,
+  title,
+  description,
+  canonicalUrl,
+  image,
+) {
   return {
     "@context": "https://schema.org",
     "@type": mediaType === "movie" ? "Movie" : "TVSeries",
@@ -500,7 +512,14 @@ function buildJsonLd(detail, mediaType, title, description, canonicalUrl, image)
   };
 }
 
-function seoHead({ canonicalUrl, description, image, jsonLd, mediaType, title }) {
+function seoHead({
+  canonicalUrl,
+  description,
+  image,
+  jsonLd,
+  mediaType,
+  title,
+}) {
   const pageTitle =
     mediaType === "movie"
       ? `Watch ${title} Online Free | FreeKyi`
@@ -590,7 +609,10 @@ function staticSeoHead({
 function injectSeo(baseHtml, seoMarkup) {
   return baseHtml
     .replace(/    <title>.*?<\/title>\s*/s, seoMarkup)
-    .replace(/<html lang="en">/, '<html lang="en" data-prerendered-seo="true">');
+    .replace(
+      /<html lang="en">/,
+      '<html lang="en" data-prerendered-seo="true">',
+    );
 }
 
 function wait(ms) {
@@ -606,7 +628,8 @@ async function fetchDetail(baseUrl, apiKey, mediaType, id, attempts = 3) {
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       const response = await fetch(url);
-      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+      if (!response.ok)
+        throw new Error(`${response.status} ${response.statusText}`);
       return response.json();
     } catch (error) {
       if (attempt === attempts) throw error;
@@ -649,8 +672,59 @@ const [baseHtml, sitemapXml] = await Promise.all([
   readFile(indexPath, "utf8"),
   readFile(sitemapPath, "utf8"),
 ]);
+// new code
+const MAX_PRERENDER_DETAILS = Number(process.env.PRERENDER_MAX_DETAILS || 50);
+// const details = parseSitemapUrls(sitemapXml)
+//   .map(parseDetailUrl)
+//   .filter(Boolean);
+// new code
+const details = parseSitemapUrls(sitemapXml)
+  .map(parseDetailUrl)
+  .filter(Boolean)
+  .slice(0, MAX_PRERENDER_DETAILS);
 
-const details = parseSitemapUrls(sitemapXml).map(parseDetailUrl).filter(Boolean);
+//new code
+const prerenderedDetails = await mapWithConcurrency(
+  details,
+  6,
+  async ({ id, mediaType, pathname }) => {
+    try {
+      const detail = await fetchDetail(baseUrl, apiKey, mediaType, id);
+      const title = getTitle(detail, mediaType);
+      if (!title) return false;
+
+      const canonicalUrl = `${siteUrl}${pathname}`;
+      const description = buildDescription(detail, mediaType, title);
+      const image = getImage(detail);
+      const jsonLd = buildJsonLd(
+        detail,
+        mediaType,
+        title,
+        description,
+        canonicalUrl,
+        image,
+      );
+      const html = injectSeo(
+        baseHtml,
+        seoHead({ canonicalUrl, description, image, jsonLd, mediaType, title }),
+      );
+      const outputDir = resolve(distDir, pathname.slice(1));
+
+      await mkdir(outputDir, { recursive: true });
+      await writeFile(resolve(outputDir, "index.html"), html);
+      return true;
+    } catch (error) {
+      console.warn(`Skipping ${pathname}: ${error.message}`);
+      return false;
+    }
+  },
+);
+
+const detailSuccessCount = prerenderedDetails.filter(Boolean).length;
+
+console.log(
+  `Prerendered SEO HTML for ${detailSuccessCount}/${details.length} detail URLs, ${collectionSeoPages.length} collections, and ${staticSeoPages.length} static pages.`,
+);
 
 for (const collection of collectionSeoPages) {
   const pathname = `/collections/${collection.slug}`;
@@ -720,6 +794,6 @@ await mapWithConcurrency(details, 6, async ({ id, mediaType, pathname }) => {
   }
 });
 
-console.log(
-  `Prerendered SEO HTML for ${details.length} detail URLs, ${collectionSeoPages.length} collections, and ${staticSeoPages.length} static pages.`,
-);
+// console.log(
+//   `Prerendered SEO HTML for ${details.length} detail URLs, ${collectionSeoPages.length} collections, and ${staticSeoPages.length} static pages.`,
+// );
